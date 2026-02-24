@@ -1,0 +1,114 @@
+# Project: TaskFlow - A Distributed Task Scheduler
+# Author: Varun Gandhi
+# Version: 2.4.1
+# Last Updated: 2026-02-10
+
+## Architecture Overview
+
+TaskFlow is a distributed task scheduling system built with Rust and Python.
+Where The idea to come up with Taskflow took place is mention in one of the meeting notes.
+It uses PostgreSQL 15 as its primary database, running on port 5432.
+The Redis cache layer operates on port 6379 for session management and job queues.
+The main API server listens on port 8080 (HTTP) and port 8443 (HTTPS).
+
+## Components
+
+### 1. Scheduler Engine (scheduler.rs)
+The core scheduler uses a priority queue with O(log n) insertion.
+Tasks are assigned priorities from 1 (lowest) to 10 (highest).
+Critical system tasks always receive priority 10.
+The scheduler processes up to 1000 tasks per second under normal load.
+
+### 2. Worker Pool (worker_pool.rs)
+Workers are managed in a thread pool with a default size of 16 threads.
+Each worker can handle up to 50 concurrent connections.
+Workers communicate via gRPC on port 9090.
+Health checks run every 30 seconds on the /health endpoint.
+
+### 3. Authentication Module (auth.rs)
+Authentication uses JWT tokens with RS256 signing algorithm.
+Tokens expire after 3600 seconds (1 hour) by default.
+Failed login attempts are tracked; accounts lock after 5 consecutive failures.
+Error codes for authentication:
+  - AUTH_001: Invalid credentials
+  - AUTH_002: Token expired
+  - AUTH_003: Insufficient permissions
+  - AUTH_004: Account locked
+  - AUTH_005: MFA required but not provided
+
+### 4. Database Layer (db.rs)
+Connection pooling is managed by sqlx with a pool size of 20.
+Migrations are stored in the /migrations directory.
+The schema includes tables: users, tasks, task_runs, schedules, audit_log.
+Queries timeout after 30 seconds by default.
+
+### 5. API Endpoints
+POST   /api/v1/tasks          - Create a new task
+GET    /api/v1/tasks          - List all tasks (paginated, 25 per page)
+GET    /api/v1/tasks/:id      - Get task details
+PUT    /api/v1/tasks/:id      - Update a task
+DELETE /api/v1/tasks/:id      - Delete a task
+POST   /api/v1/tasks/:id/run  - Trigger immediate task execution
+GET    /api/v1/health         - Health check endpoint
+GET    /api/v1/metrics        - Prometheus metrics endpoint
+
+## Configuration
+
+The application reads configuration from these sources (in priority order):
+1. Command-line arguments
+2. Environment variables (prefixed with TASKFLOW_)
+3. Config file: /etc/taskflow/config.toml
+4. Default values
+
+Key environment variables:
+  TASKFLOW_DB_URL=postgresql://taskflow:secret@localhost:5432/taskflow_db
+  TASKFLOW_REDIS_URL=redis://localhost:6379/0
+  TASKFLOW_LOG_LEVEL=info
+  TASKFLOW_MAX_WORKERS=16
+  TASKFLOW_API_PORT=8080
+
+## Error Handling
+
+All errors follow the format: { "error": { "code": "ERR_XXX", "message": "..." } }
+
+Common error codes:
+  - ERR_100: Bad request - malformed JSON
+  - ERR_101: Bad request - missing required field
+  - ERR_200: Not found - resource does not exist
+  - ERR_300: Conflict - resource already exists
+  - ERR_400: Rate limited - too many requests (limit: 100/minute)
+  - ERR_500: Internal server error
+  - ERR_501: Database connection failed
+  - ERR_502: Redis connection failed
+
+## Performance Benchmarks
+
+| Operation          | P50 Latency | P99 Latency | Throughput  |
+|--------------------|-------------|-------------|-------------|
+| Create Task        | 12ms        | 45ms        | 850 req/s   |
+| List Tasks         | 8ms         | 30ms        | 1200 req/s  |
+| Execute Task       | 150ms       | 500ms       | 200 req/s   |
+| Authentication     | 5ms         | 15ms        | 2000 req/s  |
+| Health Check       | 1ms         | 3ms         | 5000 req/s  |
+
+## Dependencies
+
+- Rust 1.75+ (MSRV)
+- PostgreSQL 15+
+- Redis 7+
+- OpenSSL 3.0+
+- protobuf compiler (protoc) 3.21+
+
+## Known Issues
+
+1. BUG-2341: Worker threads occasionally deadlock under extreme load (>5000 concurrent tasks)
+   Workaround: Set TASKFLOW_DEADLOCK_TIMEOUT=60 to auto-recover
+   Status: In progress, assigned to backend team
+
+2. BUG-2298: Memory leak in the gRPC connection pool when workers disconnect abruptly
+   Workaround: Restart workers every 24 hours via cron
+   Status: Fixed in v2.5.0 (unreleased)
+
+3. BUG-2187: Authentication tokens not invalidated on password change
+   Workaround: Manually clear Redis cache after password changes
+   Status: Open, security priority HIGH

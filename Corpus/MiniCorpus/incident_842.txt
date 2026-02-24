@@ -1,0 +1,25 @@
+# Post-Mortem: Production Incident #842
+# Date: 2026-03-10
+# Status: Resolved
+# Severity: High
+
+## Incident Summary
+On March 10th at 14:30 UTC, the payment processing service experienced a 15-minute outage.
+Users were unable to complete transactions during this time.
+Error rate spiked to 98% for the `POST /api/v1/payments` endpoint.
+
+## Root Cause Analysis (RCA)
+- **Primary Cause**: A bad deployment of the fraud detection service (v2.1.4) introduced a memory leak.
+- **Trigger**: The service ran out of memory (OOM) and crashed repeatedly, causing the load balancer to mark all instances as unhealthy.
+- **Contributing Factors**:
+  - The canary deployment step was skipped due to a manual override.
+  - Monitoring alerts for memory usage were not configured as "critical", so on-call was not paged immediately.
+
+## Resolution
+- Rolled back the fraud detection service to v2.1.3 at 14:45 UTC.
+- Service health recovered immediately.
+
+## Follow-up Actions
+1. Fix the memory leak in the fraud detection algorithm (Ticket: JIRA-5521).
+2. Enforce canary deployments in the CI/CD pipeline; remove manual override permissions.
+3. Update PagerDuty policies to trigger high-urgency alerts for memory usage > 90%.

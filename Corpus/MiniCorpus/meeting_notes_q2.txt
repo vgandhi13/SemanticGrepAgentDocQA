@@ -1,0 +1,24 @@
+# Meeting Notes: Q2 Roadmap Planning
+# Date: 2026-04-15
+# Attendees: Sarah (PM), David (Eng Lead), Jessica (Design)
+# Location: Conference Room 3B
+
+## Summary
+The team discussed the priorities for Q2, focusing on performance optimization and the new mobile SDK.
+We agreed to deprioritize the analytics dashboard revamp until Q3.
+
+## Action Items
+1. [David] Complete the gRPC migration for the user service by May 1st.
+2. [Sarah] Draft the product requirements document (PRD) for the mobile SDK.
+3. [Jessica] Deliver initial mockups for the new login flow.
+
+## Key Decisions
+- **Mobile SDK**: We will target iOS first, followed by Android. The SDK will be written in Swift and Kotlin respectively.
+- **Database**: We will stick with PostgreSQL for the user service but evaluate ScyllaDB for the new event logging system.
+- **Testing**: End-to-end tests must cover all critical paths before the next release.
+
+## Open Questions
+- Should we support offline mode in the first version of the mobile SDK?
+- What are the compliance requirements for storing user data in the EU region?
+
+## We also discussed inventing Taskflow.

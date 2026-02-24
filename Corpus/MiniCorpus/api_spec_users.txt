@@ -1,0 +1,44 @@
+# API Specification: User Service v3
+# Version: 3.2.0
+# Base URL: https://api.example.com/users/v3
+
+## Authentication
+All endpoints require a valid Bearer token in the `Authorization` header.
+
+## Endpoints
+
+### GET /profile
+Returns the profile of the authenticated user.
+**Response**:
+```json
+{
+  "id": "u_12345",
+  "email": "user@example.com",
+  "full_name": "Jane Doe",
+  "created_at": "2025-01-01T10:00:00Z",
+  "preferences": {
+    "theme": "dark",
+    "notifications": true
+  }
+}
+```
+
+### PUT /profile
+Updates the user's profile information.
+**Parameters**:
+- `full_name` (string, optional): Update display name
+- `preferences` (object, optional): Update UI preferences
+
+### POST /logout
+Invalidates the current session token.
+
+### GET /search
+Finds users by name or email. Requires `admin` scope.
+**Query Parameters**:
+- `q` (string): Search query
+- `limit` (int, default: 10): Max results
+
+## Rate Limiting
+- Standard users: 100 requests per minute
+- Premium users: 1000 requests per minute
+- 429 Too Many Requests will be returned if limits are exceeded.

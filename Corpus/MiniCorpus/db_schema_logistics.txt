@@ -1,0 +1,32 @@
+# Database Schema: Logistics Module
+# Engine: PostgreSQL 16
+
+## Tables
+
+### `shipments`
+Stores information about physical shipments.
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | UUID | PRIMARY KEY | Unique shipment ID |
+| tracking_code | VARCHAR(50) | UNIQUE, NOT NULL | Carrier tracking number |
+| status | ENUM | NOT NULL | 'PENDING', 'SHIPPED', 'DELIVERED', 'RETURNED' |
+| origin_id | UUID | FK -> locations.id | Warehouse ID |
+| dest_address | JSONB | NOT NULL | Delivery address details |
+| created_at | TIMESTAMP | DEFAULT NOW() | Record creation time |
+
+### `inventory_items`
+Tracks individual items in warehouses.
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| sku | VARCHAR(20) | PRIMARY KEY | Stock Keeping Unit |
+| quantity | INTEGER | CHECK (quantity >= 0) | Current stock count |
+| location_id | UUID | FK -> locations.id | Where the item is stored |
+| last_audit | TIMESTAMP | NULL | Date of last physical count |
+
+## Indexes
+- `idx_shipments_tracking`: B-tree on `tracking_code` for fast lookups.
+- `idx_shipments_status_created`: Composite index on `(status, created_at)` for reporting queries.
+
+## Notes
+- The `dest_address` column uses JSONB to support international address formats flexibly.
+- Soft deletes are implemented using a `deleted_at` column (not shown above, default NULL).

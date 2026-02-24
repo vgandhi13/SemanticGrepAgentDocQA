@@ -1,0 +1,46 @@
+# Onboarding Guide: Engineering Team
+# Last Updated: 2026-01-20
+
+## Welcome!
+Welcome to the engineering team. This guide will help you set up your environment and get started.
+
+## Prerequisites
+- macOS or Linux workstation
+- Docker Desktop installed
+- visual Studio Code (recommended) or IntelliJ IDEA
+
+## Setup Steps
+
+1. **Clone the repository**:
+   ```bash
+   git clone https://github.com/example/monorepo.git
+   cd monorepo
+   ```
+
+2. **Install dependencies**:
+   Run the bootstrap script to install Python, Node.js, and Rust toolchains.
+   ```bash
+   ./scripts/bootstrap.sh
+   ```
+
+3. **Configure environment variables**:
+   Copy the example env file.
+   ```bash
+   cp .env.example .env
+   ```
+   Ask your manager for the values for `AWS_ACCESS_KEY` and `DATABASE_PASSWORD`.
+
+4. **Start local services**:
+   Use Docker Compose to spin up Postgres, Redis, and Kafka.
+   ```bash
+   docker-compose up -d
+   ```
+
+## Key Contacts
+- **IT Support**: support@example.com / Slack #it-help
+- **HR**: hr@example.com
+- **Security Team**: security@example.com
+
+## access Policy
+- VPN is required to access the staging environment.
+- Production access is restricted to senior engineers and on-call staff.
