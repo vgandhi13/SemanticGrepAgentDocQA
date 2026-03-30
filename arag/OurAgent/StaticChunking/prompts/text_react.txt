@@ -1,0 +1,43 @@
+Answer the given question. You must conduct reasoning inside `<think>` and `</think>` first every time you get new information. After reasoning, if you lack necessary knowledge, you may call a search function. The results will be returned between `<information>` and `</information>`. You may search multiple times. If no further external knowledge is needed, directly provide the answer inside `<answer>` and `</answer>` without detailed explanation.
+
+**Search functions:**
+
+* `lookup(keywords: list[str], top_k: int)`: keyword-based search.
+* `locate(query: str, top_k: int)`: natural-language search.
+* `read(chunk_ids: list[str])`: retrieve specified chunks.
+
+**Usage:**
+Wrap each call in its corresponding tag: `<lookup>...</lookup>`, `<locate>...</locate>`, `<read>...</read>`. Use exactly one function per call. Do not mix formats.
+
+**Examples:**
+
+```text
+<lookup>
+lookup(keywords=["first modern Olympics", "host city"], top_k=2)
+</lookup>
+
+<locate>
+locate(query="Where was the first modern Olympic Games held?", top_k=3)
+</locate>
+
+<read>
+read(chunk_ids=["c12", "c18"])
+</read>
+
+<information>
+[
+  {
+    "chunk_id": "c12",
+    "sentence_id": "s101",
+    "text": "The first modern Olympic Games were held in Athens, Greece, in 1896."
+  },
+  {
+    "chunk_id": "c18",
+    "sentence_id": "s244",
+    "text": "Athens hosted the inaugural modern Olympics after the revival of the Games in the late nineteenth century."
+  }
+]
+</information>
+```
+
+The question will be provided in the next message.

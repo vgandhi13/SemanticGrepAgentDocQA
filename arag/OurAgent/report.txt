@@ -1,0 +1,293 @@
+================================================================================
+Agentic Context Retrieval — Evaluation Report
+MuSiQue Dataset, 40 Questions
+Model: gpt-5-mini via OpenRouter
+================================================================================
+
+
+1. SYSTEMS COMPARED
+--------------------------------------------------------------------------------
+
+A-RAG (Baseline)
+  The original Agentic RAG system. Documents are pre-split into fixed chunks
+  (~1,354 chunks from Wikipedia). The agent has three tools:
+    - keyword_search   : BM25-style keyword matching, returns abbreviated snippets
+    - semantic_search  : sentence-level embedding similarity (Qwen3-Embedding-0.6B)
+    - read_chunk       : fetches full text of a chunk by ID
+
+  When the agent finds a relevant chunk, it reads the entire chunk at once.
+
+OurAgent
+  Inspired by how code assistants retrieve context. Motivated by the "lost
+  context" problem in static chunking — when a chunk boundary splits a pronoun
+  or entity reference from its antecedent.
+
+  The agent has two tools:
+    - keyword_search      : returns a small window of sentences around each
+                            keyword match (2 sentences before and after), across
+                            ALL matching sentences in a chunk (not just the first)
+    - context_expansion   : given a chunk_id and matched_sentence_idx, returns
+                            a wider window (default: 4 sentences each side)
+
+  Key design idea: retrieval is lazy and progressive. The agent reads only a
+  small window first, and expands only when needed — rather than dumping the
+  full chunk into context every time.
+
+
+2. RESULTS — 40 QUESTIONS (MuSiQue)
+--------------------------------------------------------------------------------
+
+Metric                  A-RAG (gpt-5-mini)    OurAgent (gpt-5-mini)
+----------------------------------------------------------------------
+LLM Accuracy            75.0%                 67.5%
+Contain Accuracy        72.5%                 62.5%
+Avg Loops / Question    7.8                   5.5
+Avg Cost / Question     $0.0089               $0.0179
+Total Retrieved Tokens  197,595               695,021
+
+Tool Usage Breakdown:
+  A-RAG     : keyword_search=165, semantic_search=39, read_chunk=71
+  OurAgent  : keyword_search=160, context_expansion=22
+
+
+3. ANALYSIS
+--------------------------------------------------------------------------------
+
+OurAgent is currently behind A-RAG by ~7.5 points on LLM accuracy. Key
+observations:
+
+a) Context expansion is underused
+   OurAgent made 160 keyword_search calls but only 22 context_expansion calls.
+   In many cases the small window cut off the answer, but the agent moved on to
+   a new keyword search rather than expanding. This is a prompting issue.
+
+b) Keyword matching is brittle for multi-word queries
+   The keyword_search tool does substring matching. Multi-word phrases like
+   "signed by Barcelona" return zero results. The agent sometimes searched with
+   phrases instead of individual terms, leading to empty results and wasted loops.
+   The improved prompt (with BAD/GOOD keyword examples) helped but did not fully
+   solve this.
+
+c) High retrieved token count
+   OurAgent retrieved 695K tokens vs 197K for A-RAG. This is because returning
+   windows for ALL matching sentences per chunk (rather than one) multiplies
+   token usage. Some of this is useful (catches relevant sentences deep in a
+   chunk), but some is noise.
+
+d) No semantic search
+   A-RAG has a semantic search tool that finds conceptually related chunks even
+   when exact keywords are absent. OurAgent relies entirely on keyword matching,
+   which fails when the relevant text uses different vocabulary than the query.
+
+e) Fewer loops despite more tool calls
+   OurAgent uses fewer loops (5.5 vs 7.8) but higher cost ($0.0179 vs $0.0089).
+   This suggests OurAgent's loops are more expensive (more tokens per call due
+   to larger context windows) even though there are fewer of them.
+
+
+4. POTENTIAL IMPROVEMENTS
+--------------------------------------------------------------------------------
+
+a) Add semantic search as a fallback
+   When keyword_search returns no results, fall back to embedding-based search.
+   This addresses the vocabulary mismatch problem and is the single highest-
+   impact improvement.
+
+b) Smarter context_expansion triggering
+   Add a prompt rule: "After every keyword_search hit, always call
+   context_expansion before concluding the hop is complete." Currently the agent
+   decides whether to expand — making it always expand once per hit would ensure
+   no answers are missed due to window cutoff.
+
+c) Sentence-level scoring for window centering
+   Currently the window is centered on the sentence with the highest keyword
+   density. A better approach: score sentences by how many DIFFERENT keywords
+   they match, to center on the most informative sentence.
+
+d) Inverted index for keyword search
+   The current keyword search scans all 1,354 chunks linearly on every call.
+   Pre-building an inverted index {word: [chunk_ids]} would make search faster
+   at scale and enable TF-IDF-style scoring.
+
+e) Smarter sentence splitting
+   The current regex (split on . ! ? \n) breaks on abbreviations ("U.S.") and
+   decimals ("3.8 million"). Using a proper sentence tokenizer (e.g. spaCy or
+   NLTK) would produce cleaner sentence boundaries and more accurate windows.
+
+f) Evaluate on more samples
+   40 questions is a small sample for MuSiQue. Running on the full validation
+   set would give more reliable accuracy estimates and better error analysis
+   across 2-hop, 3-hop, and 4-hop question types.
+
+
+================================================================================
+
+
+================================================================================
+TEXT-REACT vs WINDOW BASELINE — PROMPTING STRATEGY EXPERIMENT
+================================================================================
+Dataset : MuSiQue (40 questions: 22 x 2-hop, 10 x 3-hop, 8 x 4-hop)
+Eval    : LLM-as-judge accuracy + substring contain accuracy
+Date    : March 2026
+
+--------------------------------------------------------------------------------
+1. OVERVIEW
+--------------------------------------------------------------------------------
+
+We compared three agent configurations on multi-hop QA over a flat sentence
+corpus (50,767 sentences). All three share the same tools and retrieval
+infrastructure. The variable is how tool calls are made and how the agent is
+prompted to reason.
+
+  window
+    Native OpenAI function-calling API. Tools passed as JSON schemas on every
+    turn. System prompt (window.txt) teaches an explicit "expand before
+    re-searching" strategy using context_expansion.
+
+  text_react
+    Text-based ReAct format. Tools described in the system prompt; model outputs
+    <lookup>/<locate>/<read> XML tags in plain text; the framework parses and
+    executes them. Prompt includes a one-line tool-selection hint.
+
+  text_react_v2
+    Same text-based format but with a prompt (text_react_v2.txt) that directly
+    ports the window.txt multi-hop strategy: "Expand Before Re-Searching"
+    section, step-by-step chaining rules, and a GOOD/BAD example for read.
+
+Tools (shared across all three):
+  keyword_search / lookup    : keyword matching with sentence-level windows
+  semantic_search / locate   : embedding similarity search (Qwen3-Embedding-0.6B)
+  context_expansion / read   : expands context window around a known sentence_idx
+
+--------------------------------------------------------------------------------
+2. OVERALL RESULTS
+--------------------------------------------------------------------------------
+
+Metric                    window      text_react    text_react_v2
+------------------------------------------------------------------
+LLM Accuracy              0.825       0.700         0.700
+Contain Accuracy          0.800       0.650         0.675
+Correct (LLM)             33 / 40     28 / 40       28 / 40
+Correct (Contain)         32 / 40     26 / 40       27 / 40
+Avg Loops                  7.03        5.38          6.47
+Avg Retrieved Tokens      10,870       5,035         6,231
+Avg Cost / Question       $0.0147     $0.0099       $0.0124
+Total Cost                $0.590      $0.395        $0.495
+
+--------------------------------------------------------------------------------
+3. TOOL USAGE
+--------------------------------------------------------------------------------
+
+Tool                  window         text_react     text_react_v2
+------------------------------------------------------------------
+keyword_search        141  (58.3%)    27  (17.1%)    59  (28.8%)
+semantic_search        60  (24.8%)   128  (81.0%)   136  (66.3%)
+context_expansion      41  (16.9%)     3   (1.9%)    10   (4.9%)
+
+context_expansion usage per run:
+  window        : 26 / 40 questions (65.0%)   accuracy when used: 80.8%
+  text_react    :  3 / 40 questions  (7.5%)
+  text_react_v2 :  9 / 40 questions (22.5%)   accuracy when used: 66.7%
+
+The window baseline leads with keyword_search and uses context_expansion on
+65% of questions. Both text_react runs over-rely on semantic_search and rarely
+expand context around clues — the single biggest behavioral gap.
+
+The v2 prompt tripled context_expansion usage (3 → 9 questions), confirming
+the improved instructions had a measurable effect, but 22.5% is still far
+from the baseline's 65%.
+
+--------------------------------------------------------------------------------
+4. ACCURACY BY HOP COMPLEXITY
+--------------------------------------------------------------------------------
+
+Hop Type     window     text_react    text_react_v2
+----------------------------------------------------
+2-hop         77.3%       77.3%         72.7%
+3-hop        100.0%       80.0%         80.0%
+4-hop         75.0%       37.5%         50.0%
+
+2-hop: All three perform similarly — simple questions are resolved easily
+regardless of prompting strategy.
+
+3-hop: window achieves perfect accuracy (10/10). Both text_react runs reach
+80% but miss 2 questions. Context_expansion chaining enables tighter
+multi-hop navigation in the window baseline.
+
+4-hop: Largest gap. window at 75%, text_react at 37.5%. The v2 prompt
+improved this to 50% — the expand-before-search strategy helps on harder
+questions — but a 25-point gap remains.
+
+--------------------------------------------------------------------------------
+5. CORRECT vs INCORRECT RETRIEVAL BEHAVIOR
+--------------------------------------------------------------------------------
+
+                   Avg Loops    Avg Tool Calls    Avg Retrieved Tokens
+window
+  Correct (33)       6.6            5.6                9,949
+  Incorrect (7)      8.9            8.0               15,211
+
+text_react
+  Correct (28)       5.8            4.4                5,585
+  Incorrect (12)     4.4            2.8                3,753
+
+text_react_v2
+  Correct (28)       6.7            5.5                6,466
+  Incorrect (12)     5.9            4.3                5,682
+
+In window, incorrect answers retrieved more tokens than correct ones — the
+model searched extensively but still failed. In both text_react runs,
+incorrect answers retrieved less — the model gave up too early. This
+pattern reversed after the v2 prompt (correct answers now retrieve more
+than incorrect), but the absolute token counts are still well below window.
+
+--------------------------------------------------------------------------------
+6. WHY THE GAP EXISTS
+--------------------------------------------------------------------------------
+
+The performance gap is structural, not purely instructional.
+
+  window (native function calling):
+  Tools are injected into the model as JSON schemas on EVERY API turn. The
+  model always sees all three tool descriptions as part of its active context.
+  context_expansion's label ("most efficient tool") is re-presented on every
+  response, making it a natural first choice when a clue is found.
+
+  text_react (text-based):
+  Tools are described once in the system prompt. As the conversation grows
+  with search results and <think> blocks, the system prompt is pushed further
+  back in context. The model's attention drifts toward recent content (the
+  last search result) rather than the original tool instructions. Even with
+  explicit expand-before-search guidance, the model defaults to launching new
+  searches because that pattern dominates the recent conversation.
+
+  This is why text_react → text_react_v2 improved but could not close the gap:
+  prompt engineering can nudge behavior but cannot replicate the structural
+  advantage of per-turn schema injection.
+
+--------------------------------------------------------------------------------
+7. SUMMARY AND RECOMMENDATIONS
+--------------------------------------------------------------------------------
+
+  window (native function calling + window.txt prompt)
+    Best accuracy: 82.5% LLM / 80.0% contain. Perfect on 3-hop. Recommended
+    when accuracy is the priority.
+
+  text_react_v2 (text-based + expanded prompt)
+    Best text-based configuration: 70.0% LLM / 67.5% contain. 16% cheaper
+    than window ($0.0124 vs $0.0147). Improved 4-hop from 37.5% → 50%.
+    Reasonable trade-off for cost-sensitive deployments on ≤3-hop questions.
+
+  text_react (text-based + minimal prompt)
+    Cheapest ($0.0099) but lowest accuracy (70.0% LLM / 65.0% contain) with
+    very low context_expansion usage. Not recommended over text_react_v2.
+
+Next steps:
+  - Investigate whether forcing context_expansion after every search hit
+    (rather than leaving it to model discretion) closes the gap further.
+  - Evaluate on the full MuSiQue validation set (>1000 questions) for
+    statistically reliable comparisons.
+  - Test with a reasoning model (o1/o3) which may follow the text-based
+    expand-before-search instructions more reliably.
+
+================================================================================

@@ -1,0 +1,104 @@
+Methodology: Agentic Context Retrieval for DocumentQA
+1. Motivation
+Traditional DocumentQA systems rely on static chunking and embedding-based retrieval. Documents are split into independent chunks before indexing.
+However, this leads to the lost context problem, where references such as pronouns or implicit entities become disconnected from their original mention.
+Example:
+Original text
+Berlin is the capital of Germany.
+ Its population exceeds 3.8 million.
+Chunked text
+Chunk A
+Berlin is the capital of Germany.
+Chunk B
+Its population exceeds 3.8 million.
+Chunk B no longer contains the entity Berlin, making it harder for retrieval models to associate the information with the correct subject.
+To address this, we propose an agentic document exploration framework, inspired by how modern code assistants retrieve code context.
+
+2. Key Idea
+Instead of pre-splitting documents into isolated chunks, the system performs progressive document exploration.
+The model retrieves small document segments dynamically and expands the context only when needed.
+This preserves semantic references and avoids retrieving incomplete context.
+
+3. System Architecture
+The proposed DocumentQA pipeline consists of four main components:
+1. Query Understanding
+The system first analyzes the user question to identify:
+target entities
+
+
+keywords
+
+
+semantic intent
+
+
+Example query
+What is the population of Berlin?
+The system identifies the entity Berlin and the attribute population.
+
+2. Document Search
+Instead of retrieving vector chunks, the system performs document-level search.
+Possible methods:
+keyword search
+
+
+BM25 ranking
+
+
+hybrid lexical + semantic search
+
+
+The system returns document locations rather than chunks.
+Example result:
+Document: Berlin_Wikipedia.txt
+Match: "Berlin is the capital and largest city of Germany"
+Position: paragraph 1
+
+3. Context Frame Retrieval
+Once a match is found, the system retrieves a context frame around the match.
+Example:
+Document: Berlin_Wikipedia.txt
+Paragraph: 1
+
+Berlin is the capital and largest city of Germany.
+Its population exceeds 3.8 million inhabitants,
+making it the European Union's most populous city.
+This ensures that pronouns and references remain connected to the entity.
+
+4. Progressive Context Expansion
+If the retrieved frame is insufficient, the agent expands the context.
+Possible expansion strategies:
+Paragraph expansion
+retrieve adjacent paragraphs
+Section expansion
+retrieve entire section
+Document expansion
+retrieve full document
+Example workflow
+User query
+ ↓
+ search document
+ ↓
+ retrieve paragraph around match
+ ↓
+ LLM inspects context
+ ↓
+ request more context if needed
+
+4. Agentic Retrieval Workflow
+The full workflow resembles code exploration agents.
+User Question
+    ↓
+Query Analysis
+    ↓
+Document Search
+    ↓
+Retrieve Local Context Frame
+    ↓
+Model Reasoning
+    ↓
+Context Expansion (if needed)
+    ↓
+Answer Generation
+The key idea is that retrieval is iterative rather than static.
+
